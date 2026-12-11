@@ -375,12 +375,16 @@ def in_app():
         win.queue_btn.set_active(False)                 # the list closes: just the transfer bar
         wait(0.5)
 
+        # The Sites manager is a window of its own, not one of the application's.
+        before = set(Gtk.Window.list_toplevels())
         win.edit_site(by_name["Nextcloud"])
+        spin(lambda: any(w not in before and w.get_mapped() for w in Gtk.Window.list_toplevels()), 15)
+        sites_win = next((w for w in Gtk.Window.list_toplevels() if w not in before and w.get_mapped()), None)
+        if sites_win is None:
+            raise RuntimeError("the Sites window did not open")
         wait(0.8)
-        shoot(win, "sites")
-        dialog = win.get_visible_dialog()
-        if dialog is not None:
-            dialog.force_close()
+        shoot(sites_win, "sites")
+        sites_win.close()
         wait(0.5)
 
         from anyscp.ui.sync_dialog import SyncDialog
