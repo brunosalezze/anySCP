@@ -33,8 +33,13 @@ import your saved WinSCP sites.
   download, like **F5**)
 - Drag files out of the window into your file manager or Windows Explorer. Files from the server are
   downloaded to a temporary folder first (shown in the queue), as in WinSCP
-- WinSCP function-key bar: **F2** rename · **F4** edit · **F5** copy · **F6** move · **F7** new folder · **F8** delete · **F9** properties
-- Local deletes go to the Trash; Shift+Delete deletes permanently
+- WinSCP function-key bar above the tabs, with an icon for each command (hover for its key): **F2** rename · **F4** edit · **F5** copy · **F6** move · **F7** new folder · **F8** delete · **F9** properties
+- Local deletes go to the Trash; Shift+Delete deletes permanently. Deleting runs in the background with a red
+  progress bar in the transfer queue, so you can keep working while a large folder goes; the files being deleted
+  are dimmed until they are gone, and the delete can be cancelled
+- Double-click a file, local or on the server, to open it in the built-in editor (Preferences can open local
+  or remote files with their default app instead). Images and other files that are not text open with their
+  default app
 - Several sessions open as tabs, each with an optional color
 - The local pane updates automatically when files change on disk
 
@@ -50,7 +55,19 @@ import your saved WinSCP sites.
 - **Synchronize** (Ctrl+S): local → server, server → local, or both ways; compare by time and/or size; mirror deletions; exclude patterns. Shows a preview with checkboxes before anything changes.
 - **Compare directories** (Ctrl+=) and **synchronized browsing**
 - **Find files** on the server by pattern (Ctrl+Shift+F)
-- **Built-in editor** (GtkSourceView 5): syntax highlighting, search and replace, and saving straight back to the server
+- **Built-in editor** (GtkSourceView 5) for local and remote files, saving straight back to the server:
+  syntax highlighting for about 180 languages, a find and replace box over the text as in VS Code (match case,
+  whole words, regular expressions, match count), go to line, toggle comment, duplicate, move and delete lines, zoom, line endings (LF/CRLF/CR),
+  indentation detected from the file, and a status bar with the cursor position, encoding and language.
+  Press **Ctrl+?** in the editor for its shortcuts
+- **Structured files shown the way they read best**, next to the text (**Ctrl+2**) or instead of it (**Ctrl+3**):
+  - **Markdown**: a live preview, side by side with the source, scrolled together, with tables, task lists you
+    can tick, highlighted code blocks, images from the same server, and links to other files that open in the
+    editor. Images and pages on the web are not fetched
+  - **CSV and TSV**: a table; double-click a cell to edit it
+  - **JSON, JSON Lines, XML, YAML, TOML and INI**: a tree of keys and values with a filter; select a node to go to
+    its line. The status bar says whether the file is valid and where the first error is.
+    **Format Document** (Ctrl+Shift+I) indents JSON and XML
 - **Open with your default app**: anySCP downloads the file, watches it, and uploads it again each time you save (like WinSCP)
 - **Terminal** (VTE): a real shell in a window that reuses the session's SSH connection, so there's no second login (Ctrl+Shift+T)
 - **Properties**: chmod with a checkbox grid or octal value, recursive with `X` for folders; chown/chgrp; folder size calculation
@@ -213,6 +230,10 @@ Press **Ctrl+?** in the app for the full list. The most used:
 | F2 | Rename | Ctrl+R | Refresh |
 | F4 | Edit | Ctrl+L | Type a path |
 | F9 | Properties | Backspace | Parent folder |
+
+In the editor: **Ctrl+S** save · **Ctrl+F** find · **Ctrl+H** replace · **Ctrl+G** go to line ·
+**Ctrl+/** toggle comment · **Ctrl+D** duplicate line · **Alt+↑/↓** move lines · **Ctrl+1/2/3** text, split,
+preview · **Ctrl+?** all of them.
 
 ## Files
 

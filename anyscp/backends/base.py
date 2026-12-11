@@ -150,6 +150,9 @@ class FileSystem:
     protocol: str = ""
     is_local: bool = False
     capabilities: frozenset[str] = frozenset()
+    # remove_tree() deletes a whole folder in one request (no listing first):
+    # a background delete then counts the selected items, not every file.
+    recursive_delete: bool = False
 
     def __init__(self, site: dict | None = None, prompter: Prompter | None = None):
         self.site = dict(site or {})

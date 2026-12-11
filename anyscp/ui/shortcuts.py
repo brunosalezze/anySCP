@@ -46,6 +46,10 @@ GROUPS = [
         ("Select all", "Ctrl+A"),
         ("Switch pane", "Tab"),
     ]),
+    ("Editor", [
+        ("Open a file in the editor", "double-click / F4"),
+        ("Editor shortcuts (in the editor)", "Ctrl+?"),
+    ]),
     ("Drag and drop", [
         ("Copy between panes", "drag"),
         ("Move between panes", "Shift+drag"),
@@ -56,13 +60,59 @@ GROUPS = [
 ]
 
 
+EDITOR_GROUPS = [
+    ("File", [
+        ("Save", "Ctrl+S"),
+        ("Reload", "Ctrl+R"),
+        ("Close", "Ctrl+W"),
+    ]),
+    ("Find", [
+        ("Find", "Ctrl+F"),
+        ("Replace", "Ctrl+H"),
+        ("Next / previous match", "Enter / Shift+Enter"),
+        ("Next / previous match in the text", "F3 / Shift+F3"),
+        ("Replace all", "Ctrl+Alt+Enter"),
+        ("Match case", "Alt+C"),
+        ("Whole word", "Alt+W"),
+        ("Regular expression", "Alt+R"),
+        ("Close the find box", "Escape"),
+        ("Go to line", "Ctrl+G"),
+    ]),
+    ("Edit", [
+        ("Undo", "Ctrl+Z"),
+        ("Redo", "Ctrl+Shift+Z / Ctrl+Y"),
+        ("Toggle comment", "Ctrl+/"),
+        ("Duplicate line or selection", "Ctrl+D"),
+        ("Delete line", "Ctrl+Shift+K"),
+        ("Select line", "Ctrl+L"),
+        ("Move line up / down", "Alt+↑ / Alt+↓"),
+        ("Indent / unindent", "Tab / Shift+Tab"),
+        ("Indent / unindent lines", "Ctrl+] / Ctrl+["),
+        ("Format document (JSON, XML)", "Ctrl+Shift+I"),
+    ]),
+    ("Markdown", [
+        ("Bold", "Ctrl+B"),
+        ("Italic", "Ctrl+I"),
+        ("Link", "Ctrl+K"),
+    ]),
+    ("View", [
+        ("Text only", "Ctrl+1"),
+        ("Text and preview, table or tree side by side", "Ctrl+2"),
+        ("Preview, table or tree only", "Ctrl+3"),
+        ("Wrap lines", "Alt+Z"),
+        ("Zoom in / out", "Ctrl++ / Ctrl+-"),
+        ("Reset zoom", "Ctrl+0"),
+    ]),
+]
+
+
 class ShortcutsDialog(Adw.Dialog):
-    def __init__(self):
-        super().__init__(title="Keyboard Shortcuts", content_width=560, content_height=640)
+    def __init__(self, groups=None, title="Keyboard Shortcuts"):
+        super().__init__(title=title, content_width=560, content_height=640)
         view = Adw.ToolbarView()
         view.add_top_bar(Adw.HeaderBar())
         page = Adw.PreferencesPage()
-        for title, items in GROUPS:
+        for title, items in groups or GROUPS:
             group = Adw.PreferencesGroup(title=title)
             for label, keys in items:
                 row = Adw.ActionRow(title=label, use_markup=False)
@@ -83,7 +133,7 @@ class ShortcutsDialog(Adw.Dialog):
                         cap.add_css_class("keycap")
                         box.append(cap)
                         continue
-                    for j, key in enumerate(alt.split("+") if alt != "Ctrl+=" else ["Ctrl", "="]):
+                    for j, key in enumerate(_keys(alt)):
                         if j:
                             plus = Gtk.Label(label="+")
                             plus.add_css_class("dim-label")
@@ -96,3 +146,10 @@ class ShortcutsDialog(Adw.Dialog):
             page.add(group)
         view.set_content(page)
         self.set_child(view)
+
+
+def _keys(combo: str) -> list[str]:
+    """The keys of "Ctrl+Shift+K"; in "Ctrl++" the second "+" is a key."""
+    if combo.endswith("++"):
+        return combo[:-2].split("+") + ["+"]
+    return combo.split("+")

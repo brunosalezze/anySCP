@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 anySCP contributors
+"""Opening a file with its default app on Windows: cmd.exe must not parse the
+file's name (tests/gui/open_scenario.py opens such files for real)."""
+
+import subprocess
+import sys
+
+import pytest
+
+from anyscp import compat
+
+NAMES = ["plain.txt", "with space.txt", "R&D.pdf", "a^b.txt", "50%OFF%.txt", "semi;comma,eq=.txt",
+         "(1) !x.txt", "über.txt"]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_windows_path_is_not_parsed_by_cmd(monkeypatch, name):
+    calls = []
+    monkeypatch.setattr(compat, "IS_WINDOWS", True)
+    monkeypatch.setattr(compat, "host_env", lambda: {"PATH": r"C:\Windows\system32"})
+    monkeypatch.setattr(compat, "safe_cwd", lambda: r"C:\Windows")
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **kw: calls.append((args, kw)))
+    path = "C:\\Users\\me\\AppData\\Local\\anySCP\\cache\\edit\\0123456789ab\\" + name
+    assert compat.open_path(path)
+    (args, kw), = calls
+    assert args == compat.OPEN_COMMAND          # a string: no list2cmdline quoting
+    assert name not in args
+    assert kw["env"]["ANYSCP_OPEN_PATH"] == path
+    assert kw["env"]["PATH"] == r"C:\Windows\system32"      # the host environment, as before
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="runs cmd.exe")
+@pytest.mark.parametrize("name", NAMES)
+def test_cmd_expands_the_path_once(tmp_path, name):
+    # The command, with "echo" for "start" (nothing is opened); /u: UTF-16 output.
+    command = compat.OPEN_COMMAND.replace('start ""', "echo").replace("cmd ", "cmd /u ", 1)
+    path = str(tmp_path / name)
+    env = dict(compat.os.environ, ANYSCP_OPEN_PATH=path, OFF="WRONG")
+    out = subprocess.run(command, env=env, capture_output=True, timeout=30, check=True).stdout
+    assert out.decode("utf-16-le").strip() == f'"{path}"'

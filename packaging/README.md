@@ -192,6 +192,27 @@ the server's files. `tests/gui/win_probe.py` prints the monitor layout and
 takes screenshots. The Windows packages contain unchecked-hash `.pyc` files: to
 try a changed `.py` file in an installed runtime, delete the `__pycache__` folders.
 
+**Open With Default App** is tested the same way on both systems by
+`tests/gui/open_scenario.py`: the real app, `sftp_server.py`, and a stand-in
+default app (`tests/gui/fake_default_app.py`) registered for `*.anyscptest`
+files, in this user's file types on Windows (removed afterwards) and in
+throwaway XDG folders on Linux. Server and local files whose names have
+characters cmd.exe or a shell would take as commands, escapes or variables
+(`R&D`, `a^b`, `50%OFF%`, `;,=`, `!`, spaces, `ü`) must reach the default app
+with their own path and content, and a change saved there must reach the
+server. On Linux, run it from the source tree under
+`xvfb-run -a dbus-run-session --`, and with `--bundled` to give anySCP the
+environment AppRun sets: the default app must get the original one back. On
+Windows, run it with the package's `runtime\bin\python.exe -s` in the desktop
+(through `win_runner.py`, as above); it sets up the environment `anySCP.exe`
+sets, and fails on "Windows cannot find" boxes. `tests/test_open_path.py`
+checks the Windows command itself (and, on Windows, what cmd.exe makes of it).
+
+`tests/gui/keys_scenario.py` (Linux, Xvfb) drives the editor with real key
+presses through XTest: saving, the clipboard against another program, undo and
+redo (also from the CSV table and the Markdown preview), the find box, line
+commands, zoom, and closing with unsaved changes.
+
 GTK on Windows (4.24 and main) releases every drag object once more than it
 took it: in `gdk/win32/gdkdrag-win32.c`, `do_drag_drop_response()` clears the
 data object's pointer with `g_clear_object()`, although `data_object_new()`

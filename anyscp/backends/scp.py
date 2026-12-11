@@ -232,6 +232,7 @@ class _ScpWriter:
 class SCPFileSystem(SSHFileSystem):
     protocol = "scp"
     capabilities = frozenset({CAP_CHMOD, CAP_CHOWN, CAP_UTIME, CAP_SYMLINK, CAP_EXEC, CAP_SHELL})
+    recursive_delete = True         # rm -rf
 
     def __init__(self, site=None, prompter=None, connection=None):
         super().__init__(site, prompter, connection)

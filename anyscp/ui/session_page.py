@@ -18,22 +18,11 @@ from ..backends.base import (CAP_CHMOD, CAP_EXEC, CAP_SHELL, CAP_SYMLINK, Alread
 from ..backends.local import LocalFileSystem
 from ..config import CACHE_DIR, SSH_PROTOCOLS, site_subtitle, site_title
 from ..session import LocalEndpoint, Session, SessionEndpoint
-from ..transfer import DONE, FAILED, TransferJob
+from ..transfer import DONE, FAILED, DeleteJob, TransferJob
 from ..utils import looks_like_text
 from .file_pane import FilePane, LocalBackend
 from .connect_progress import progress_clamp
 from .prompts import UIPrompter, alert, ask_text_dialog, show_error
-
-FKEYS = [
-    ("F2", "Rename", "rename"),
-    ("F4", "Edit", "edit"),
-    ("F5", "Copy", "transfer"),
-    ("F6", "Move", "move"),
-    ("F7", "New Folder", "mkdir"),
-    ("F8", "Delete", "delete"),
-    ("F9", "Properties", "properties"),
-]
-
 
 class SessionPage(Gtk.Box):
     __gsignals__ = {
@@ -225,22 +214,6 @@ class SessionPage(Gtk.Box):
         main.append(self.paned)
         GLib.idle_add(self._center_paned)
 
-        self.fkeys = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True)
-        self.fkeys.add_css_class("fkey-bar")
-        for key, label, action in FKEYS:
-            btn = Gtk.Button()
-            btn.add_css_class("flat")
-            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.CENTER)
-            k = Gtk.Label(label=key)
-            k.add_css_class("fkey")
-            inner.append(k)
-            inner.append(Gtk.Label(label=label, ellipsize=3))
-            btn.set_child(inner)
-            btn.set_action_name(f"win.{action}")
-            self.fkeys.append(btn)
-        self.fkeys.set_visible(self.settings["show_fkeys_bar"])
-        main.append(self.fkeys)
-
         self.settings.connect(self._on_setting)
         self.stack.add_named(main, "main")
         self.commander = main
@@ -262,9 +235,7 @@ class SessionPage(Gtk.Box):
                 self.settings["pane_position"] = frac
 
     def _on_setting(self, key, value):
-        if key == "show_fkeys_bar":
-            self.fkeys.set_visible(value)
-        elif key == "show_local_pane":
+        if key == "show_local_pane":
             self.local_pane.set_visible(value)
             if not value and self.active_pane is self.local_pane:
                 self.set_active_pane(self.remote_pane)
@@ -410,8 +381,16 @@ class SessionPage(Gtk.Box):
 
     # -- open / edit ---------------------------------------------------------
     def activate_file(self, pane, info: FileInfo):
+        """Double-click or Enter on a file: text files open in the built-in
+        editor (Preferences can change that); other files, such as images,
+        open with their default application."""
         if pane.is_local:
-            self.open_item(pane, info)
+            if info.is_dir:
+                pane.load(info.path)
+            elif self.settings["double_click_local"] == "open":
+                self._launch(compat.to_native(info.path))
+            else:
+                self.edit_file(pane, info)
             return
         mode = self.settings["double_click_remote"]
         if mode == "download":
@@ -422,10 +401,9 @@ class SessionPage(Gtk.Box):
             self.edit_file(pane, info)
 
     def open_item(self, pane, info: FileInfo):
+        """"Open": a folder is entered, a file does what a double-click does."""
         if info.is_dir:
             pane.load(info.path)
-        elif pane.is_local:
-            self._launch(compat.to_native(info.path))
         else:
             self.activate_file(pane, info)
 
@@ -456,10 +434,7 @@ class SessionPage(Gtk.Box):
             pane.load(info.path)
             return
         if self.settings["editor"] == "external" or (not looks_like_text(info.name) and info.size > 0):
-            if pane.is_local:
-                self.open_item(pane, info)
-            else:
-                self.open_external(pane, info)
+            self.open_external(pane, info)
             return
         from .editor import open_editor
         open_editor(self, pane, info)
@@ -468,7 +443,7 @@ class SessionPage(Gtk.Box):
         """Download to a temporary folder, open with the default app and
         upload again whenever the file is saved (like WinSCP)."""
         if pane.is_local:
-            self.open_item(pane, info)
+            self._launch(compat.to_native(info.path))
             return
         key = hashlib.sha1(f"{self.site.get('id')}:{info.path}".encode()).hexdigest()[:12]
         local_dir = CACHE_DIR / "edit" / key
@@ -695,55 +670,29 @@ class SessionPage(Gtk.Box):
                         "_Duplicate", done, select_stem=not info.is_dir, validate=lambda t: "/" not in t)
 
     def delete(self, pane, infos, permanent=False, confirmed=False):
+        """Delete (local: move to the trash) in the background: a delete job
+        in the transfer queue, with a progress bar of its own, so that the
+        panes stay usable while a large folder goes."""
+        infos = [i for i in infos if i.path not in pane.deleting]
         if not infos:
             return
         trash = pane.is_local and not permanent
         what = f"“{infos[0].name}”" if len(infos) == 1 else f"{len(infos)} items"
 
         def run():
-            backend = self._backend_for(pane)
+            if not pane.is_local and self.session.state != "connected":
+                self.toast("Not connected")
+                return
+            name = infos[0].name if len(infos) == 1 else f"{len(infos)} items"
+            title = f"Moving {name} to the trash" if trash else f"Deleting {name}"
+            where = compat.tilde(pane.path) if pane.is_local else f"{self.title}:{pane.path}"
+            job = DeleteJob(title, self._endpoint(pane), infos, subtitle=f"from {where}", trash=trash)
+            paths = {i.path for i in infos}
+            pane.mark_deleting(paths, True)
+            job.on_finished = lambda j: self._delete_finished(j, pane, paths, what, trash)
+            self.window.add_transfer(job)
 
-            def job(fs):
-                errors, untrashable = [], []
-                for info in infos:
-                    try:
-                        if trash:
-                            try:
-                                Gio.File.new_for_path(compat.to_native(info.path)).trash(None)
-                            except GLib.Error as err:
-                                if err.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED):
-                                    untrashable.append(info)
-                                else:
-                                    raise FSError(err.message) from None
-                            continue
-                        fs.remove_tree(info.path)
-                    except FSError as exc:
-                        errors.append(f"{info.name}: {exc}")
-                return errors, untrashable
-
-            def done(result):
-                errors, untrashable = result
-                pane.refresh(quiet=True)
-                if errors:
-                    show_error(self.window, "Some Items Could Not Be Deleted", "\n".join(errors[:10]))
-                elif untrashable:
-                    names = ", ".join(i.name for i in untrashable[:5])
-                    more = f" and {len(untrashable) - 5} more" if len(untrashable) > 5 else ""
-                    alert(self.window, "Delete Permanently?",
-                          f"{names}{more} cannot be moved to the trash on this file system. "
-                          "Delete permanently instead?",
-                          responses=(("cancel", "_Cancel"), ("delete", "_Delete Permanently")),
-                          default="cancel", close="cancel", destructive="delete",
-                          callback=lambda rid: self.delete(pane, untrashable, permanent=True, confirmed=True)
-                          if rid == "delete" else None)
-                elif trash:
-                    self.toast(f"Moved {what} to the trash")
-                else:
-                    self.toast(f"Deleted {what}")
-            backend.run(job, done, lambda exc: (show_error(self.window, "Delete Failed", exc),
-                                                pane.refresh(quiet=True)))
-
-        if confirmed or (not self.settings["confirm_delete"] and trash):
+        if confirmed or not self.settings["confirm_delete"]:
             run()
             return
         if trash:
@@ -752,12 +701,36 @@ class SessionPage(Gtk.Box):
             heading = f"Permanently Delete {what}?"
             body = "Folders are deleted with all their contents. This cannot be undone."
             label = "_Delete"
-        if not self.settings["confirm_delete"]:
-            run()
-            return
         alert(self.window, heading, body, responses=(("cancel", "_Cancel"), ("delete", label)),
               default="delete" if trash else "cancel", close="cancel", destructive="delete",
               callback=lambda rid: run() if rid == "delete" else None)
+
+    def _delete_finished(self, job, pane, paths, what, trash):
+        pane.mark_deleting(paths, False)
+        if self._shut_down:
+            return
+        pane.refresh(quiet=True)
+        if job.state == FAILED:
+            self.toast(f"{job.title} failed: {job.error}")
+            return
+        if job.state != DONE:
+            return
+        if job.warnings:
+            more = f"\n… and {len(job.warnings) - 10} more" if len(job.warnings) > 10 else ""
+            show_error(self.window, "Some Items Could Not Be Deleted", "\n".join(job.warnings[:10]) + more)
+        if job.untrashable:
+            untrashable = job.untrashable
+            names = ", ".join(i.name for i in untrashable[:5])
+            more = f" and {len(untrashable) - 5} more" if len(untrashable) > 5 else ""
+            alert(self.window, "Delete Permanently?",
+                  f"{names}{more} cannot be moved to the trash on this file system. "
+                  "Delete permanently instead?",
+                  responses=(("cancel", "_Cancel"), ("delete", "_Delete Permanently")),
+                  default="cancel", close="cancel", destructive="delete",
+                  callback=lambda rid: self.delete(pane, untrashable, permanent=True, confirmed=True)
+                  if rid == "delete" else None)
+        elif not job.warnings:
+            self.toast(f"Moved {what} to the trash" if trash else f"Deleted {what}")
 
     def mkdir(self, pane):
         existing = {e.name for e in pane.entries}
@@ -953,6 +926,8 @@ class SessionPage(Gtk.Box):
         return sum(1 for j in self.window.transfers.active if self._job_uses_session(j))
 
     def shutdown(self):
+        from .editor import close_editors
+        close_editors(self)             # their files are reached through this session
         for monitor, _state in self._external_edits.values():
             monitor.cancel()
         self._external_edits.clear()

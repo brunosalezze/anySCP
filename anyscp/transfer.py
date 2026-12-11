@@ -411,36 +411,176 @@ class _Skipped(Exception):
     pass
 
 
+@dataclass
+class _DelOp:
+    path: str
+    is_dir: bool                    # a real folder, emptied before it is removed
+    whole: bool = False             # removed in one go: remove_tree() or the trash
+    unlisted: bool = False          # a folder that could not be listed: kept
+
+
 class DeleteJob(Job):
-    """Recursive delete running in the queue (used by synchronization)."""
+    """Delete files and folders in the background, in the queue.
+
+    ``items`` are :class:`FileInfo` objects (from a file list) or paths (from
+    synchronization).  Folders are listed first ("Scanning…"), then every
+    file and folder is removed bottom-up, one at a time, so that the progress
+    grows with each file deleted.  Symbolic links are removed, never
+    followed.  A server that removes a whole tree in one request (SCP's
+    ``rm -rf``, WebDAV's DELETE) is given the selected items as they are,
+    and so is the trash (``trash=True``, local files only).
+
+    An item that cannot be deleted does not stop the job: it is reported in
+    ``warnings``, and the folders that contain it are kept.  Local items the
+    trash cannot take (``Gio.IOErrorEnum.NOT_SUPPORTED``) are collected in
+    ``untrashable``, for the caller to offer a permanent delete."""
 
     kind = "delete"
 
-    def __init__(self, title, endpoint, paths, subtitle=""):
+    def __init__(self, title, endpoint, items, subtitle="", trash=False):
         super().__init__(title, subtitle)
         self.endpoint = endpoint
-        self.paths = list(paths)
-        self.total_files = len(self.paths)
-        self.dst_dirs = sorted({posixpath.dirname(p) for p in self.paths})
+        self.items: list[FileInfo | str] = list(items)
+        self.paths = [i if isinstance(i, str) else i.path for i in self.items]
+        self.trash = trash
+        self.untrashable: list[FileInfo] = []
+        self.deleted = 0                 # files and folders removed (or trashed)
+        self.dst_dirs = sorted({posixpath.dirname(p.rstrip("/")) or "/" for p in self.paths})
         self.src_dirs = []
 
+    def reset(self):
+        super().reset()
+        self.untrashable = []
+        self.deleted = 0
+
+    # -- planning ------------------------------------------------------------
+    def _top_info(self, fs, item) -> FileInfo | None:
+        """The item as a FileInfo; a bare path is looked up (without
+        following a symlink).  None when it no longer exists."""
+        if isinstance(item, FileInfo):
+            return item
+        try:
+            return fs.stat_nofollow(item)
+        except NotFound:
+            return None
+
+    def _plan(self, fs) -> list[_DelOp]:
+        whole = self.trash or getattr(fs, "recursive_delete", False)
+        ops: list[_DelOp] = []
+        for item in self.items:
+            self.check_cancel()
+            try:
+                info = self._top_info(fs, item)
+            except (Cancelled, ConnectionLost):
+                raise
+            except FSError as exc:
+                self.warnings.append(f"{posixpath.basename(str(item).rstrip('/'))}: {exc}")
+                continue
+            if info is None:
+                continue
+            real_dir = info.is_dir and not info.is_link
+            if whole or not real_dir:
+                ops.append(_DelOp(info.path, real_dir, whole=whole))
+            else:
+                self._plan_dir(fs, info.path, ops)
+        return ops
+
+    def _plan_dir(self, fs, root, ops):
+        """List ``root`` and everything below it, children before their
+        folder.  Iterative, so that deep trees cannot exhaust the stack."""
+        stack = [(root, False)]
+        while stack:
+            self.check_cancel()
+            path, listed = stack.pop()
+            if listed:
+                ops.append(_DelOp(path, True))
+                continue
+            try:
+                entries = fs.listdir(path)
+            except NotFound:
+                continue
+            except (Cancelled, ConnectionLost):
+                raise
+            except FSError as exc:
+                # Without its listing the folder cannot be emptied: leave it,
+                # and its parents, where they are.
+                self.warnings.append(f"{posixpath.basename(path.rstrip('/'))}: {exc}")
+                ops.append(_DelOp(path, True, unlisted=True))
+                continue
+            stack.append((path, True))
+            for entry in entries:
+                if entry.is_dir and not entry.is_link:
+                    stack.append((entry.path, False))
+                else:
+                    ops.append(_DelOp(entry.path, False))
+            self.current = f"Scanning… {len(ops):,} items"
+
+    # -- execution -----------------------------------------------------------
     def execute(self, decider):
         fs = self.endpoint.acquire_fs()
         ok = True
         try:
-            for path in self.paths:
+            self.current = "Scanning…"
+            ops = self._plan(fs)
+            self.total_files = len(ops)
+            keep: set[str] = set()          # folders with something left inside
+            for op in ops:
                 self.check_cancel()
-                self.current = path
+                self.current = op.path
+                parent = posixpath.dirname(op.path.rstrip("/")) or "/"
+                if op.is_dir and (op.path in keep or op.unlisted):
+                    keep.add(parent)
+                    self.done_files += 1
+                    continue
                 try:
-                    fs.remove_tree(path, self.cancel_event)
+                    self._delete_one(fs, op)
+                    self.deleted += 1
                 except NotFound:
                     pass
+                except _Untrashable:
+                    pass
+                except (Cancelled, ConnectionLost):
+                    raise
+                except FSError as exc:
+                    self.warnings.append(f"{posixpath.basename(op.path.rstrip('/'))}: {exc}")
+                    keep.add(parent)
                 self.done_files += 1
+            self.current = ""
         except ConnectionLost:
             ok = False
             raise
         finally:
             self.endpoint.release_fs(fs, ok)
+
+    def _delete_one(self, fs, op: _DelOp):
+        if self.trash:
+            self._move_to_trash(op)
+        elif op.whole:
+            fs.remove_tree(op.path, self.cancel_event)
+        elif op.is_dir:
+            fs.rmdir(op.path)
+        else:
+            fs.remove(op.path)          # files, and symlinks themselves
+
+    def _move_to_trash(self, op: _DelOp):
+        from gi.repository import Gio
+
+        from . import compat
+        try:
+            Gio.File.new_for_path(compat.to_native(op.path)).trash(None)
+        except GLib.Error as err:
+            if err.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_FOUND):
+                raise NotFound(err.message) from None
+            if err.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED):
+                info = next((i for i in self.items if isinstance(i, FileInfo) and i.path == op.path), None)
+                self.untrashable.append(info or FileInfo(name=posixpath.basename(op.path), path=op.path,
+                                                         is_dir=op.is_dir))
+                raise _Untrashable() from None
+            raise FSError(err.message) from None
+
+
+class _Untrashable(Exception):
+    pass
 
 
 class TransferManager(GObject.Object):

@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 
 import gi
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango
 
 from .. import compat
 from ..config import site_subtitle
@@ -22,6 +22,19 @@ from .site_dialog import PROTOCOL_ICONS, SiteDialog
 from .welcome import WelcomePage
 
 QUEUE_COLLAPSE_DELAY_MS = 2000  # the list of transfers closes this long after the last one finished
+
+# The function key bar, over the tabs: key, label, action, icon.  Copy and
+# Move point the way the files go (from the active pane), as the panes' own
+# copy buttons do.
+FKEYS = [
+    ("F2", "Rename", "rename", "anyscp-rename-symbolic"),
+    ("F4", "Edit", "edit", "anyscp-edit-symbolic"),
+    ("F5", "Copy", "transfer", "anyscp-copy-to-right-symbolic"),
+    ("F6", "Move", "move", "anyscp-move-to-right-symbolic"),
+    ("F7", "New Folder", "mkdir", "anyscp-folder-new-symbolic"),
+    ("F8", "Delete", "delete", "anyscp-delete-symbolic"),
+    ("F9", "Properties", "properties", "anyscp-properties-symbolic"),
+]
 
 PAGE_ACTIONS = {
     # name: accelerators
@@ -95,6 +108,8 @@ class MainWindow(Adw.ApplicationWindow):
                                                menu_model=self._session_menu())
         header.pack_end(self.session_menu_btn)
         view.add_top_bar(header)
+        self.fkey_bar = self._build_fkey_bar()
+        view.add_top_bar(self.fkey_bar)
 
         self.tab_view = Adw.TabView()
         self.tab_view.connect("close-page", self._on_close_page)
@@ -126,6 +141,48 @@ class MainWindow(Adw.ApplicationWindow):
         self.transfers.connect("changed", self._on_transfers_changed)
         self._update_stack()
         GLib.idle_add(lambda: (self.welcome.focus(), False)[1])
+
+    def _build_fkey_bar(self):
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True)
+        bar.add_css_class("fkey-bar")
+        self._fkey_buttons: dict[str, tuple[Gtk.Button, Gtk.Image, str]] = {}
+        # Narrower windows: first without the keys (the tooltips have them),
+        # then without the names (icons and keys).
+        no_keys = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1000sp"))
+        no_names = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 800sp"))
+        for key, label, action, icon in FKEYS:
+            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.CENTER)
+            image = Gtk.Image(icon_name=icon)
+            inner.append(image)
+            name = Gtk.Label(label=label, ellipsize=Pango.EllipsizeMode.END)
+            inner.append(name)
+            badge = Gtk.Label(label=key)
+            badge.add_css_class("fkey")
+            inner.append(badge)
+            no_keys.add_setter(badge, "visible", False)
+            no_names.add_setter(name, "visible", False)
+            btn = Gtk.Button(child=inner, action_name=f"win.{action}",
+                             tooltip_text=compat.shortcut_label(f"{label} ({key})"))
+            btn.add_css_class("flat")
+            bar.append(btn)
+            self._fkey_buttons[action] = (btn, image, key)
+        # Its own breakpoints: the window's would let the window be narrower
+        # than the panes need.
+        fit = Adw.BreakpointBin(child=bar, width_request=360, height_request=30)
+        fit.add_breakpoint(no_keys)
+        fit.add_breakpoint(no_names)             # the later one wins where both apply
+        return fit
+
+    def _update_fkey_bar(self):
+        page = self.current_page()
+        self.fkey_bar.set_visible(page is not None and bool(self.settings["show_fkeys_bar"]))
+        # Copy and Move: from the active pane to the other one
+        upload = page is None or page.commander is None or page.active_pane is not page.remote_pane
+        side, verb = ("right", "Upload") if upload else ("left", "Download")
+        for action, what in (("transfer", "copy"), ("move", "move")):
+            btn, image, key = self._fkey_buttons[action]
+            image.set_from_icon_name(f"anyscp-{what}-to-{side}-symbolic")
+            btn.set_tooltip_text(f"{verb}: {what} the selected files to the {side} ({key})")
 
     # ------------------------------------------------------------------ menus
     def _main_menu_button(self):
@@ -209,6 +266,8 @@ class MainWindow(Adw.ApplicationWindow):
             action = self.lookup_action(names[key])
             if action.get_state().get_boolean() != bool(value):
                 action.set_state(GLib.Variant.new_boolean(bool(value)))
+            if key == "show_fkeys_bar":
+                self._update_fkey_bar()
         elif key == "parallel_transfers":
             self.transfers.set_parallel(value)
 
@@ -240,6 +299,7 @@ class MainWindow(Adw.ApplicationWindow):
             action.set_enabled(enabled)
         self.lookup_action("close-tab").set_enabled(has_page)
         self.session_menu_btn.set_sensitive(has_page)
+        self._update_fkey_bar()
 
     # ------------------------------------------------------------------ pages
     def current_page(self) -> SessionPage | None:
@@ -322,10 +382,12 @@ class MainWindow(Adw.ApplicationWindow):
         self.tab_view.close_page(page.tab_page)
 
     def _on_close_page(self, view, tp):
+        from .editor import unsaved_editors
         page: SessionPage = tp.get_child()
         busy = page.busy_transfers()
-        if page in self._force_close or (not busy and (not self.settings["confirm_close_session"]
-                                                       or page.commander is None)):
+        unsaved = unsaved_editors(page)
+        if page in self._force_close or (not busy and not unsaved and (not self.settings["confirm_close_session"]
+                                                                       or page.commander is None)):
             self._force_close.discard(page)
             page.shutdown()
             view.close_page_finish(tp, True)
@@ -339,12 +401,16 @@ class MainWindow(Adw.ApplicationWindow):
                 self._update_stack()
             else:
                 view.close_page_finish(tp, False)
+                if unsaved:
+                    unsaved[0].present()
         body = (f"{busy} transfer(s) for this session will be cancelled." if busy
                 else "The connection will be closed.")
+        if unsaved:
+            body += "\n" + _unsaved_text(unsaved)
         alert(self, f"Disconnect from {page.title}?", body,
               responses=(("cancel", "_Cancel"), ("close", "_Disconnect")), default="close",
-              close="cancel", destructive="close" if busy else None,
-              suggested=None if busy else "close", callback=response)
+              close="cancel", destructive="close" if busy or unsaved else None,
+              suggested=None if busy or unsaved else "close", callback=response)
         return True
 
     # ------------------------------------------------------------------ sites
@@ -559,7 +625,7 @@ class MainWindow(Adw.ApplicationWindow):
         if sys.platform == "win32":
             return                      # GNotification needs a desktop notification service
         if not self.is_active() and job.state == "done":
-            note = Gio.Notification.new("Transfer complete")
+            note = Gio.Notification.new("Delete complete" if job.kind == "delete" else "Transfer complete")
             note.set_body(job.title)
             self.app.send_notification(f"job-{job.id}", note)
 
@@ -568,16 +634,26 @@ class MainWindow(Adw.ApplicationWindow):
         ShortcutsDialog().present(self)
 
     def _on_close_request(self, _win):
+        from .editor import close_editors, unsaved_editors
         busy = len(self.transfers.active)
-        if busy and not getattr(self, "_closing_confirmed", False):
+        unsaved = unsaved_editors()
+        if (busy or unsaved) and not getattr(self, "_closing_confirmed", False):
             def response(rid):
                 if rid == "quit":
                     self._closing_confirmed = True
                     self.close()
-            alert(self, "Quit anySCP?", f"{busy} transfer(s) are still running and will be cancelled.",
+                elif unsaved:
+                    unsaved[0].present()
+            lines = []
+            if busy:
+                lines.append(f"{busy} transfer(s) are still running and will be cancelled.")
+            if unsaved:
+                lines.append(_unsaved_text(unsaved))
+            alert(self, "Quit anySCP?", "\n".join(lines),
                   responses=(("cancel", "_Cancel"), ("quit", "_Quit")), default="cancel",
                   close="cancel", destructive="quit", callback=response)
             return True
+        close_editors()                 # they cannot save once their sessions are closed
         if not self.is_maximized():
             width, height = self.get_default_size()
             self.settings["window_width"] = width
@@ -588,3 +664,9 @@ class MainWindow(Adw.ApplicationWindow):
             page.shutdown()
         return False
 
+
+
+def _unsaved_text(editors) -> str:
+    names = ", ".join(f"“{e.info.name}”" for e in editors[:3])
+    more = f" and {len(editors) - 3} more" if len(editors) > 3 else ""
+    return f"Unsaved changes to {names}{more} will be lost."

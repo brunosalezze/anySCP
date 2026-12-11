@@ -28,6 +28,20 @@ COLUMNS = [
 ]
 
 
+DELETING_OPACITY = 0.4          # rows of items a background delete is removing
+
+
+def _dim_while_deleting(widget, item):
+    """Bind ``widget``'s opacity to ``item.deleting``, replacing the binding
+    to the item the recycled widget showed before."""
+    old = getattr(widget, "_deleting_binding", None)
+    if old is not None:
+        old.unbind()
+    widget._deleting_binding = item.bind_property(
+        "deleting", widget, "opacity", GObject.BindingFlags.SYNC_CREATE,
+        lambda _b, deleting: DELETING_OPACITY if deleting else 1.0)
+
+
 def display_name(name: str) -> str:
     """Names from servers with non-UTF-8 encodings carry lone surrogates
     (surrogateescape); GTK needs valid UTF-8."""
@@ -48,6 +62,7 @@ class FileItem(GObject.Object):
     kind = GObject.Property(type=str, default="")
     perms = GObject.Property(type=str, default="")
     owner = GObject.Property(type=str, default="")
+    deleting = GObject.Property(type=bool, default=False)   # a background delete is removing it
 
     def __init__(self, info: FileInfo | None, parent_dir: str | None = None, dirs_first=True):
         if info is None:   # ".." entry
@@ -127,6 +142,7 @@ class FilePane(Gtk.Box):
         self._free_space: int | None = None
         self.entries: list[FileInfo] = []
         self._filter_text = ""
+        self.deleting: set[str] = set()     # paths that delete jobs are removing
 
         self._build_header()
         self._build_list()
@@ -358,6 +374,7 @@ class FilePane(Gtk.Box):
         if info.link_target:
             tip += f" → {info.link_target}"
         box.set_tooltip_text(tip if not item.is_parent else "Parent folder")
+        _dim_while_deleting(box, item)
 
     def _setup_cell(self, _factory, cell, key):
         label = Gtk.Label(xalign=1 if key == "size" else 0, ellipsize=3)
@@ -372,6 +389,7 @@ class FilePane(Gtk.Box):
         item = cell.get_item()
         label = cell.get_child()
         info = item.info
+        _dim_while_deleting(label, item)
         if item.is_parent:
             label.set_text("")
             return
@@ -405,8 +423,7 @@ class FilePane(Gtk.Box):
         open_section = Gio.Menu()
         open_section.append("Open", "pane.open")
         open_section.append("Edit", "pane.edit")
-        if not self.is_local:
-            open_section.append("Open With Default App", "pane.open-external")
+        open_section.append("Open With Default App", "pane.open-external")
         menu.append_section(None, open_section)
         xfer = Gio.Menu()
         xfer.append("Download" if not self.is_local else "Upload", "pane.transfer")
@@ -564,6 +581,10 @@ class FilePane(Gtk.Box):
         if self.path and self.path != "/":
             items.append(FileItem(None, self._parent(self.path)))
         items.extend(FileItem(e, dirs_first=dirs_first) for e in entries)
+        if self.deleting:
+            for item in items:
+                if item.info.path in self.deleting:
+                    item.props.deleting = True
         self.store.splice(0, self.store.get_n_items(), items)
 
         target = select_name or focus_name
@@ -620,6 +641,28 @@ class FilePane(Gtk.Box):
         else:
             self.free_label.set_visible(False)
         self.controller.selection_changed(self)
+
+    def mark_deleting(self, paths: set[str], deleting: bool = True):
+        """Show the items a background delete is removing dimmed, until it
+        ends; they are unselected, so that they are not deleted twice."""
+        if deleting:
+            self.deleting |= paths
+        else:
+            self.deleting -= paths
+        for pos in range(self.store.get_n_items()):
+            item = self.store.get_item(pos)
+            if not item.is_parent and item.info.path in paths:
+                item.props.deleting = item.info.path in self.deleting
+        if deleting:
+            selected = self.selection.get_selection()
+            mask = Gtk.Bitset.new_empty()
+            for i in range(selected.get_size()):
+                pos = selected.get_nth(i)
+                item = self.sort_model.get_item(pos)
+                if item is not None and item.info.path in paths:
+                    mask.add(pos)
+            if not mask.is_empty():         # one change, however many items
+                self.selection.set_selection(Gtk.Bitset.new_empty(), mask)
 
     # ------------------------------------------------------------------ navigation
     def refresh(self, quiet=False):

@@ -21,6 +21,10 @@ import string
 import sys
 
 IS_WINDOWS = sys.platform == "win32"
+
+# Fonts for code, best first.  On Windows, Pango draws "monospace" with
+# Courier New, while Windows 10 and 11 come with fonts made for code.
+CODE_FONTS = ("Cascadia Mono", "Consolas", "monospace") if IS_WINDOWS else ("monospace",)
 IS_MACOS = sys.platform == "darwin"
 
 
@@ -229,6 +233,34 @@ def host_env() -> dict:
     return env
 
 
+def open_uri(uri: str) -> bool:
+    """Open a web or e-mail link (http, https or mailto only: the caller
+    checks) with the default browser or mail program.  Returns False when the
+    caller should use Gtk.UriLauncher instead (unbundled Linux).  No shell is
+    involved, so characters such as ``&`` in the link are not commands."""
+    import shutil
+    import subprocess
+    if IS_WINDOWS:
+        os.startfile(uri)               # ShellExecute: the link is not parsed by cmd
+        return True
+    if IS_MACOS:
+        subprocess.Popen(["open", uri], env=host_env())
+        return True
+    if not is_bundled():
+        return False
+    opener = shutil.which("xdg-open", path=host_env().get("PATH"))
+    if opener is None:
+        return False
+    subprocess.Popen([opener, uri], env=host_env(), start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
+# Windows: opens %ANYSCP_OPEN_PATH% with its default app (/d: no AutoRun
+# commands, /v:off: "!" is not special either).
+OPEN_COMMAND = 'cmd /d /v:off /c start "" "%ANYSCP_OPEN_PATH%"'
+
+
 def open_path(native: str, reveal: bool = False) -> bool:
     """Open a file with its default application (or show it in the file
     manager).  Returns False when the caller should use Gtk.FileLauncher
@@ -239,7 +271,15 @@ def open_path(native: str, reveal: bool = False) -> bool:
         if reveal:
             subprocess.Popen(["explorer", "/select," + native], env=host_env(), cwd=safe_cwd())
         else:
-            subprocess.Popen(["cmd", "/c", "start", "", native], env=host_env(), cwd=safe_cwd(),
+            # "start" gives the program the host environment (os.startfile
+            # would give it the bundle's).  cmd.exe must not parse the name:
+            # it took "R&D.pdf" for "R" and a command "D.pdf", dropped the ^
+            # of "a^b.txt" and expanded %OFF% in "50%OFF%.txt" ("Windows
+            # cannot find ...").  So the path comes in through a variable,
+            # expanded once and inside quotes, where nothing is special.
+            env = host_env()
+            env["ANYSCP_OPEN_PATH"] = native
+            subprocess.Popen(OPEN_COMMAND, env=env, cwd=safe_cwd(),
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return True
     if IS_MACOS:

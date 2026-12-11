@@ -45,7 +45,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         look = Adw.PreferencesGroup(title="Appearance")
         look.add(_combo("Style", None, [("system", "Follow system"), ("light", "Light"), ("dark", "Dark")],
                         s, "color_scheme"))
-        look.add(_switch("Function key bar", "Show F2–F9 buttons below the panes", s, "show_fkeys_bar"))
+        look.add(_switch("Function key bar", "Show F2–F9 buttons above the tabs", s, "show_fkeys_bar"))
         look.add(_switch("Show local pane", "Turn off for a single remote pane (Explorer style)",
                          s, "show_local_pane"))
         general.add(look)
@@ -57,6 +57,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
                          s, "size_format"))
         panes.add(_combo("Dates", None, [("short", "Short (Today 14:05)"), ("iso", "ISO 8601"),
                                          ("relative", "Relative (5 min ago)")], s, "date_format"))
+        panes.add(_combo("Double-click on a local file", None,
+                         [("edit", "Edit"), ("open", "Open with default app")], s, "double_click_local"))
         panes.add(_combo("Double-click on a remote file", None,
                          [("edit", "Edit"), ("open", "Open with default app"), ("download", "Download")],
                          s, "double_click_remote"))

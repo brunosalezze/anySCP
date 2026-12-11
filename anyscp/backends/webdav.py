@@ -626,6 +626,7 @@ class _DAVWriter:
 class WebDAVFileSystem(FileSystem):
     protocol = "webdav"
     capabilities = frozenset()
+    recursive_delete = True         # DELETE of a collection removes its content
 
     def __init__(self, site: dict | None = None, prompter=None):
         super().__init__(site, prompter)

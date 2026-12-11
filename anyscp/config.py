@@ -436,7 +436,9 @@ DEFAULT_SETTINGS = {
     "preserve_permissions": False,
     "auto_show_queue": True,
     "double_click_remote": "edit",   # edit | open | download
+    "double_click_local": "edit",    # edit | open
     "editor": "internal",            # internal | external
+    "editor_view_modes": {},         # structured file kind → text | split | view
     "editor_font": "Monospace 11",
     "editor_tab_width": 4,
     "editor_wrap": False,

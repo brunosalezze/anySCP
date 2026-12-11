@@ -142,10 +142,9 @@ columnview.file-list > listview > row.drop-target {
 }
 
 /* ---------- F-key bar ---------- */
+/* The function key bar: a row of the header, over the tabs */
 .fkey-bar {
-  border-top: 1px solid var(--border-color);
-  background: var(--window-bg-color);
-  padding: 3px 4px;
+  padding: 0 6px 4px 6px;
 }
 
 .fkey-bar button {
@@ -254,15 +253,278 @@ progressbar.job-progress.error > trough > progress {
   background-color: var(--error-bg-color);
 }
 
+/* a delete job: a red bar, filling as the files are deleted */
+progressbar.job-progress.deleting > trough > progress {
+  background-color: var(--destructive-bg-color);
+}
+
+.job-icon.delete {
+  color: var(--destructive-color);
+}
+
+/* the header bar's progress ring, while only deletes are running */
+.progress-ring.deleting {
+  color: var(--destructive-color);
+}
+
 /* ---------- editor / terminal ---------- */
 .editor-status {
-  padding: 3px 12px;
+  padding: 1px 6px;
   font-size: 0.86em;
   border-top: 1px solid var(--border-color);
 }
 
+.editor-status button,
+.editor-status menubutton > button {
+  min-height: 22px;
+  padding: 0 8px;
+  font-weight: normal;
+}
+
+.editor-status label.status-item {
+  padding: 0 8px;
+  opacity: 0.75;
+}
+
+.editor-status .status-check.success {
+  color: var(--success-color);
+}
+
+.editor-status .status-check.error {
+  color: var(--error-color);
+}
+
 textview.source-view {
   font-family: monospace;
+}
+
+/* The editor's find box, over the top right of the text (as in VS Code) */
+.find-box {
+  background-color: var(--popover-bg-color);
+  color: var(--popover-fg-color);
+  border: 1px solid var(--border-color);
+  border-top-width: 0;
+  border-radius: 0 0 9px 9px;
+  box-shadow: 0 2px 6px alpha(black, 0.18);
+  padding: 4px 4px 4px 2px;
+}
+
+.find-field {
+  background-color: var(--view-bg-color);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--border-color);
+  padding: 0 2px 0 4px;
+}
+
+.find-field:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent-color);
+}
+
+.find-field.error {
+  box-shadow: inset 0 0 0 2px var(--error-color);
+}
+
+.find-field entry {
+  background: none;
+  box-shadow: none;
+  min-height: 30px;
+  padding-left: 4px;
+  padding-right: 2px;
+}
+
+.find-option {
+  font-family: monospace;
+  min-height: 22px;
+  min-width: 24px;
+  padding: 0 3px;
+  border-radius: 5px;
+}
+
+.find-option:checked {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+.find-toggle {
+  min-width: 20px;
+  padding: 0 2px;
+}
+
+.find-toggle:checked {
+  background-color: transparent;
+}
+
+.find-toggle:checked:hover {
+  background-color: alpha(currentColor, 0.07);
+}
+
+.find-count {
+  margin: 0 4px;
+}
+
+.find-count.error {
+  color: var(--error-color);
+  opacity: 1;
+}
+
+.structure-side {
+  background: var(--view-bg-color);
+}
+
+.structure-bar {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.structure-banner {
+  padding: 6px 12px;
+  color: var(--error-color);
+  background: alpha(var(--error-bg-color), 0.1);
+  border-bottom: 1px solid var(--border-color);
+}
+
+/* the tree of a JSON, XML, YAML, TOML or INI file */
+.outline-list row {
+  padding: 1px 6px;
+}
+
+.outline-badge {
+  font-family: monospace;
+  font-size: 0.78em;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: alpha(currentColor, 0.07);
+  opacity: 0.8;
+}
+
+.outline-key {
+  font-weight: 600;
+}
+
+.outline-value {
+  font-family: monospace;
+  opacity: 0.8;
+}
+
+.outline-value.kind-string,
+.outline-badge.kind-string {
+  color: var(--success-color);
+}
+
+.outline-value.kind-number,
+.outline-badge.kind-number,
+.outline-value.kind-bool,
+.outline-badge.kind-bool {
+  color: var(--accent-color);
+}
+
+.outline-value.kind-null,
+.outline-badge.kind-null {
+  color: var(--warning-color);
+}
+
+/* CSV / TSV */
+.data-table .table-cell {
+  font-family: monospace;
+  padding: 0 4px;
+}
+
+/* the Markdown preview */
+.md-preview {
+  padding: 20px 28px 60px 28px;
+}
+
+.md-preview label {
+  line-height: 1.45;
+}
+
+.md-h {
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.md-h1 {
+  font-size: 2em;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.md-h2 {
+  font-size: 1.5em;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.md-h3 {
+  font-size: 1.25em;
+}
+
+.md-h4 {
+  font-size: 1.1em;
+}
+
+.md-h6 {
+  opacity: 0.7;
+}
+
+.md-quote {
+  padding: 2px 0 2px 14px;
+  border-left: 4px solid alpha(currentColor, 0.22);
+}
+
+.md-quote label {
+  opacity: 0.8;
+}
+
+.md-code {
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: alpha(currentColor, 0.035);
+}
+
+.md-code textview,
+.md-code textview > text {
+  background: transparent;
+}
+
+.md-bullet {
+  opacity: 0.75;
+  margin-top: 1px;
+}
+
+.md-table {
+  border-top: 1px solid alpha(currentColor, 0.18);
+  border-left: 1px solid alpha(currentColor, 0.18);
+}
+
+.md-table label {
+  padding: 5px 12px;
+  border-right: 1px solid alpha(currentColor, 0.18);
+  border-bottom: 1px solid alpha(currentColor, 0.18);
+}
+
+.md-table label.md-th {
+  font-weight: 700;
+  background: alpha(currentColor, 0.06);
+}
+
+.md-table label.md-odd {
+  background: alpha(currentColor, 0.025);
+}
+
+.md-hr {
+  margin: 6px 0;
+}
+
+.md-image-missing {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: alpha(currentColor, 0.06);
+  opacity: 0.8;
+}
+
+.md-images flowboxchild {
+  padding: 0;
 }
 
 /* ---------- properties ---------- */

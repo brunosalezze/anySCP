@@ -194,11 +194,30 @@ TEXT_TYPES_EXTRA = {"application/json", "application/xml", "application/javascri
                     "application/x-perl", "application/x-ruby", "application/x-python"}
 
 
+@functools.lru_cache(maxsize=512)
+def _source_language(name: str) -> bool:
+    """Whether GtkSourceView highlights files of this name (no binary
+    format has a language)."""
+    try:
+        import gi
+        gi.require_version("GtkSource", "5")
+        from gi.repository import GtkSource
+    except (ValueError, ImportError):
+        return False
+    return GtkSource.LanguageManager.get_default().guess_language(name, None) is not None
+
+
 def looks_like_text(name: str) -> bool:
     """False only for files whose name maps to a known non-text type
     (images, PDFs, archives, office documents, media).  Unknown types such
     as ``nginx.conf`` or ``.env`` count as text; the editor sniffs the
     content for binary data before showing it."""
+    from .textformats import kind_for
+    if kind_for(name) is not None or _source_language(name):
+        # Text the editor shows best (CSV, YAML, Markdown, …) or highlights,
+        # whatever the system lists for it (Windows: Excel takes .csv, and
+        # .ts is a video).
+        return True
     if _WIN:
         mime = mime_for(name)
         return mime == "application/octet-stream" or mime.startswith("text/") or mime in TEXT_TYPES_EXTRA \

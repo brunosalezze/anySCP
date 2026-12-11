@@ -37,6 +37,8 @@ class JobRow(Gtk.ListBoxRow):
         icon_name = ICONS.get(getattr(job, "direction", job.kind), "folder-download-symbolic")
         self.icon = Gtk.Image(icon_name=icon_name)
         self.icon.add_css_class("job-icon")
+        if job.kind == "delete":
+            self.icon.add_css_class("delete")
         box.append(self.icon)
 
         self.title = Gtk.Label(label=job.title, xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE,
@@ -81,16 +83,28 @@ class JobRow(Gtk.ListBoxRow):
     def update(self):
         job = self.job
         state = job.state
+        deleting = job.kind == "delete"
         self.title.set_text(job.title)
         self.progress.set_fraction(job.fraction)
-        for cls in ("success", "error", "warning", "accent"):
+        for cls in ("success", "error", "warning", "accent", "deleting"):
             self.progress.remove_css_class(cls)
+        if deleting and state in (QUEUED, RUNNING):
+            self.progress.add_css_class("deleting")     # a red bar, filling as files go
         self.cancel_btn.set_visible(state in (QUEUED, RUNNING))
         self.retry_btn.set_visible(state in (FAILED, CANCELLED))
         self.remove_btn.set_visible(state not in (QUEUED, RUNNING))
         if state == QUEUED:
             self.status.set_text("Waiting…")
             self.progress.set_fraction(0)
+        elif state == RUNNING and deleting:
+            if job.total_files:
+                verb = "moved to the trash" if job.trash else "deleted"
+                text = f"{job.done_files:,} of {job.total_files:,} {verb}"
+            else:
+                text = job.current or "Scanning…"
+                self.progress.pulse()
+            self.status.set_text(text)
+            self.status.set_tooltip_text("\n".join(t for t in (text, job.current) if t and t != text))
         elif state == RUNNING:
             speed = job.sample_speed()
             if job.total_bytes:
@@ -112,17 +126,29 @@ class JobRow(Gtk.ListBoxRow):
         elif state == DONE:
             self.progress.add_css_class("success")
             took = (job.finished_at or 0) - (job.started_at or 0)
-            text = f"Done · {format_size(job.total_bytes)}" if job.total_bytes else "Done"
-            if job.total_files > 1:
-                text += f" · {job.total_files} files"
+            if deleting:
+                n = job.deleted
+                items = f"{n:,} item{'s' if n != 1 else ''}"
+                text = f"Moved {items} to the trash" if job.trash else f"Deleted {items}"
+            else:
+                text = f"Done · {format_size(job.total_bytes)}" if job.total_bytes else "Done"
+                if job.total_files > 1:
+                    text += f" · {job.total_files} files"
             if took > 1:
                 text += f" in {format_duration(took)}"
             self.status.set_text(text)
             self.status.set_tooltip_text(text)
             if job.warnings:
-                self.status.set_text(f"{text} · {len(job.warnings)} skipped")
+                self.status.set_text(f"{text} · {len(job.warnings)} {'failed' if deleting else 'skipped'}")
                 self.progress.add_css_class("warning")
                 self.status.set_tooltip_text("\n".join([text, ""] + job.warnings[:20]))
+            elif deleting and job.untrashable:
+                n = len(job.untrashable)
+                kept = f"{n:,} item{'s' if n != 1 else ''} kept: no trash on that disk"
+                self.status.set_text(kept if not job.deleted else f"{text} · {kept}")
+                self.progress.add_css_class("warning")
+                self.status.set_tooltip_text("\n".join(
+                    ["Not moved to the trash (that file system has none):"] + [i.name for i in job.untrashable[:20]]))
         elif state == FAILED:
             self.progress.add_css_class("error")
             self.status.set_text(job.error or "Failed")
@@ -268,6 +294,7 @@ class ProgressIcon(Gtk.Widget):
         super().__init__()
         self.manager = manager
         self.set_size_request(24, 24)
+        self.add_css_class("progress-ring")
         self.icon = Gtk.Image(icon_name="folder-download-symbolic")
         self.icon.set_parent(self)
         self._fraction = None
@@ -294,10 +321,19 @@ class ProgressIcon(Gtk.Widget):
         self._tick()
 
     def _tick(self):
-        if self.manager.active:
+        active = self.manager.active
+        if active:
             self._fraction = self.manager.overall_fraction()
+            deleting = all(j.kind == "delete" for j in active)
+            if deleting:
+                self.add_css_class("deleting")      # the ring (and icon) in red
+            else:
+                self.remove_css_class("deleting")
+            self.icon.set_from_icon_name("user-trash-symbolic" if deleting else "folder-download-symbolic")
             self.queue_draw()
             return True
+        self.remove_css_class("deleting")
+        self.icon.set_from_icon_name("folder-download-symbolic")
         self._fraction = None
         self._timer = 0
         self.queue_draw()
@@ -317,7 +353,10 @@ class ProgressIcon(Gtk.Widget):
                 cr.set_source_rgba(color.red, color.green, color.blue, 0.18)
                 cr.arc(cx, cy, r, 0, 2 * math.pi)
                 cr.stroke()
-                accent = Adw.StyleManager.get_default().get_accent_color_rgba()
+                if self.has_css_class("deleting"):
+                    accent = color                      # the destructive color, from style.css
+                else:
+                    accent = Adw.StyleManager.get_default().get_accent_color_rgba()
                 cr.set_source_rgba(accent.red, accent.green, accent.blue, 1)
                 cr.arc(cx, cy, r, -math.pi / 2, -math.pi / 2 + 2 * math.pi * max(0.02, self._fraction))
                 cr.stroke()
