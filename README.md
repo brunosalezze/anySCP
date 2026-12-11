@@ -108,11 +108,11 @@ version: [CHANGELOG.md](CHANGELOG.md).
 
 | Platform | File | How to run |
 |---|---|---|
-| Linux (x86-64, glibc ≥ 2.28) | `anySCP-1.1.1-x86_64.AppImage` | `chmod +x anySCP-*.AppImage && ./anySCP-*.AppImage` |
-| Linux (arm64: Raspberry Pi 4/5 with a 64-bit OS, ARM servers; glibc ≥ 2.28) | `anySCP-1.1.1-aarch64.AppImage` | the same |
-| Windows 10/11 (x64) | `anySCP-1.1.1-windows-x64.exe` | Double-click. The first start takes a little longer while it unpacks itself. |
-| Windows 11 on ARM (Snapdragon PCs, Surface Pro X/11) | `anySCP-1.1.1-windows-arm64.exe` | the same |
-| macOS 11 or newer on Apple Silicon (M1 and later), **experimental** | `anySCP-1.1.1-macos-arm64.dmg` | Open it and drag anySCP to Applications; the first start needs your approval, see below. |
+| Linux (x86-64, glibc ≥ 2.28) | `anySCP-1.2.0-x86_64.AppImage` | `chmod +x anySCP-*.AppImage && ./anySCP-*.AppImage` |
+| Linux (arm64: Raspberry Pi 4/5 with a 64-bit OS, ARM servers; glibc ≥ 2.28) | `anySCP-1.2.0-aarch64.AppImage` | the same |
+| Windows 10/11 (x64) | `anySCP-1.2.0-windows-x64.exe` | Double-click. The first start takes a little longer while it unpacks itself. |
+| Windows 11 on ARM (Snapdragon PCs, Surface Pro X/11) | `anySCP-1.2.0-windows-arm64.exe` | the same |
+| macOS 11 or newer on Apple Silicon (M1 and later), **experimental** | `anySCP-1.2.0-macos-arm64.dmg` | Open it and drag anySCP to Applications; the first start needs your approval, see below. |
 
 Each one includes Python, GTK 4.24, libadwaita 1.10 and every other dependency.
 (Windows on ARM can also run the x64 build, emulated; the arm64 one runs natively and is faster.)

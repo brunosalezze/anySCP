@@ -46,17 +46,23 @@ Upload both .msix files. Device family: Windows 10/11 Desktop.
 - Drag and drop between the panes and to File Explorer
 - Background transfers with progress, speed, cancel and retry
 - Folder synchronization with a preview of every change
-- Built-in editor for remote files, or open them in any program
+- Built-in editor for local and remote files, with find and replace; or open them in any program
+- Markdown with a live preview, CSV as a table, JSON/XML/YAML as a tree
 - SSH jump hosts in series, each with its own login and proxy
 - SOCKS and HTTP proxies
 - Saved sites with folders and colors; imports sites from WinSCP
 - Passwords in the Windows Credential Manager
 - Light and dark appearance
 
-**What's new in this version** (1.1.1; from CHANGELOG.md)
+**What's new in this version** (1.2.0; from CHANGELOG.md)
 
-> - The Sites dialog is now a window of its own: it can be resized and maximized, and it
->   opens at the size it had last time.
+> - Double-click any file, on this PC or on the server, to edit it in the built-in editor,
+>   with a find and replace box over the text as in VS Code.
+> - Markdown opens with a live preview, CSV as an editable table, and JSON, XML, YAML, TOML
+>   and INI with a tree of their keys.
+> - Deleting runs in the background, with its progress in the transfer queue.
+> - The function key bar is over the tabs, with an icon for each command.
+> - Fixed: Open With Default App failed for files with &, ^ or % in their names.
 
 **Keywords**: sftp, scp, ftp, webdav, ssh, file transfer, file manager
 
