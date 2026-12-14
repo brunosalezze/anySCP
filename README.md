@@ -33,7 +33,7 @@ import your saved WinSCP sites.
   download, like **F5**)
 - Drag files out of the window into your file manager or Windows Explorer. Files from the server are
   downloaded to a temporary folder first (shown in the queue), as in WinSCP
-- WinSCP function-key bar above the tabs, with an icon for each command (hover for its key): **F2** rename · **F4** edit · **F5** copy · **F6** move · **F7** new folder · **F8** delete · **F9** properties
+- A toolbar above the tabs with the right-click menu's commands as icons (hover for the name and key), enabled with the selection of the active pane; the right-click menu has the same icons
 - Local deletes go to the Trash; Shift+Delete deletes permanently. Deleting runs in the background with a red
   progress bar in the transfer queue, so you can keep working while a large folder goes; the files being deleted
   are dimmed until they are gone, and the delete can be cancelled

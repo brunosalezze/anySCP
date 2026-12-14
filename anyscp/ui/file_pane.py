@@ -31,6 +31,37 @@ COLUMNS = [
 DELETING_OPACITY = 0.4          # rows of items a background delete is removing
 
 
+def file_commands(is_local: bool | None) -> list[list[tuple[str, str, str]]]:
+    """The commands of the right-click menu, by section: (action, label,
+    icon).  The window's toolbar shows them too (is_local None: the commands
+    of both panes, without Upload/Download and Move)."""
+    if is_local is None:
+        transfer = []
+    elif is_local:
+        transfer = [("transfer", "Upload", "anyscp-copy-to-right-symbolic"),
+                    ("move", "Move to Other Side", "anyscp-move-to-right-symbolic")]
+    else:
+        transfer = [("transfer", "Download", "anyscp-copy-to-left-symbolic"),
+                    ("move", "Move to Other Side", "anyscp-move-to-left-symbolic")]
+    sections = [
+        [("open", "Open", "anyscp-open-symbolic"),
+         ("edit", "Edit", "anyscp-edit-symbolic"),
+         ("open-external", "Open With Default App", "anyscp-open-external-symbolic")],
+        transfer,
+        [("rename", "Rename…", "anyscp-rename-symbolic"),
+         ("duplicate", "Duplicate…", "anyscp-duplicate-symbolic"),
+         ("delete", "Delete", "anyscp-delete-symbolic")],
+        [("mkdir", "New Folder…", "anyscp-folder-new-symbolic"),
+         ("newfile", "New File…", "anyscp-file-new-symbolic")]
+        + ([] if is_local else [("symlink", "New Symbolic Link…", "anyscp-link-new-symbolic")]),
+        [("copy-path", "Copy Path", "anyscp-copy-path-symbolic")]
+        + ([("reveal", "Show in File Manager", "anyscp-reveal-symbolic")] if is_local is not False else [])
+        + [("bookmark", "Add Bookmark", "anyscp-bookmark-symbolic"),
+           ("properties", "Properties", "anyscp-properties-symbolic")],
+    ]
+    return [section for section in sections if section]
+
+
 def _dim_while_deleting(widget, item):
     """Bind ``widget``'s opacity to ``item.deleting``, replacing the binding
     to the item the recycled widget showed before."""
@@ -148,6 +179,8 @@ class FilePane(Gtk.Box):
         self._build_list()
         self._build_footer()
         self._install_actions()
+        for action, label, icon in self._menu_commands:     # (they follow the actions)
+            self.context_menu.add_child(self._menu_button(action, label, icon), action)
 
         focus = Gtk.EventControllerFocus()
         focus.connect("enter", lambda *_a: self.controller.set_active_pane(self))
@@ -419,35 +452,39 @@ class FilePane(Gtk.Box):
         self.append(footer)
 
     def _build_context_menu(self) -> Gio.Menu:
+        # Each item is a button with the command's icon (_menu_button): GTK's
+        # menus show an item's icon only when it has no label.
         menu = Gio.Menu()
-        open_section = Gio.Menu()
-        open_section.append("Open", "pane.open")
-        open_section.append("Edit", "pane.edit")
-        open_section.append("Open With Default App", "pane.open-external")
-        menu.append_section(None, open_section)
-        xfer = Gio.Menu()
-        xfer.append("Download" if not self.is_local else "Upload", "pane.transfer")
-        xfer.append("Move to Other Side", "pane.move")
-        menu.append_section(None, xfer)
-        edit = Gio.Menu()
-        edit.append("Rename…", "pane.rename")
-        edit.append("Duplicate…", "pane.duplicate")
-        edit.append("Delete", "pane.delete")
-        menu.append_section(None, edit)
-        new = Gio.Menu()
-        new.append("New Folder…", "pane.mkdir")
-        new.append("New File…", "pane.newfile")
-        if not self.is_local:
-            new.append("New Symbolic Link…", "pane.symlink")
-        menu.append_section(None, new)
-        misc = Gio.Menu()
-        misc.append("Copy Path", "pane.copy-path")
-        if self.is_local:
-            misc.append("Show in File Manager", "pane.reveal")
-        misc.append("Add Bookmark", "pane.bookmark")
-        misc.append("Properties", "pane.properties")
-        menu.append_section(None, misc)
+        self._menu_commands = []
+        for section in file_commands(self.is_local):
+            part = Gio.Menu()
+            for command in section:
+                item = Gio.MenuItem.new(None, None)
+                item.set_attribute_value("custom", GLib.Variant.new_string(command[0]))
+                part.append_item(item)
+                self._menu_commands.append(command)
+            menu.append_section(None, part)
         return menu
+
+    def _menu_button(self, action, label, icon):
+        """An item of the right-click menu: enabled with its action, as a
+        menu item; closes the menu before the command runs (a dialog it opens
+        keeps the focus)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        box.append(Gtk.Image(icon_name=icon))
+        box.append(Gtk.Label(label=label, xalign=0, hexpand=True))
+        button = Gtk.Button(child=box)
+        button.add_css_class("flat")
+        button.add_css_class("menu-command")
+        button.update_property([Gtk.AccessibleProperty.LABEL], [label.rstrip("…")])
+        self.actions.lookup_action(action).bind_property(
+            "enabled", button, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+
+        def clicked(_button):
+            self.context_menu.popdown()
+            self.actions.activate_action(action, None)
+        button.connect("clicked", clicked)
+        return button
 
     def _install_actions(self):
         group = Gio.SimpleActionGroup()

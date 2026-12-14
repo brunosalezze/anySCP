@@ -141,25 +141,32 @@ columnview.file-list > listview > row.drop-target {
   border-radius: 6px;
 }
 
-/* ---------- F-key bar ---------- */
-/* The function key bar: a row of the header, over the tabs */
+/* ---------- Toolbar ---------- */
+/* The toolbar (window.fkey_bar): a row of the header, over the tabs */
 .fkey-bar {
   padding: 0 6px 4px 6px;
 }
 
 .fkey-bar button {
-  padding: 3px 4px;
+  padding: 3px 6px;
   min-height: 26px;
-  font-size: 0.92em;
 }
 
-.fkey {
-  font-family: monospace;
-  font-size: 0.8em;
-  font-weight: 800;
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: alpha(currentColor, 0.1);
+.fkey-bar separator {
+  margin: 5px 4px;
+}
+
+/* The right-click menu's items: buttons with an icon, looking like menu items */
+popover.menu button.menu-command {
+  font-weight: normal;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+}
+
+popover.menu button.menu-command:focus-visible {
+  outline-color: transparent;
+  background-color: alpha(currentColor, 0.1);
 }
 
 /* ---------- welcome ---------- */

@@ -9,8 +9,8 @@ afterwards) and on Linux in throwaway XDG folders.  Files go through the
 system's own launcher: cmd.exe and ShellExecute on Windows, xdg-open (the
 AppImage) or GTK (from source) on Linux.
 
-Server files are downloaded to the edit cache and opened from there; local
-files are opened where they are.  The stand-in reports the path it got,
+Server files are downloaded to the system's temporary folder (anySCP-edit)
+and opened from there; local files are opened where they are.  The stand-in reports the path it got,
 whether the file was there with its content, and its environment, then edits
 and saves the file: a server file's change must reach the server.  The names
 hold characters that cmd.exe or a shell would take as commands, escapes or
@@ -30,6 +30,15 @@ and are closed.
 
 Prints each check; the exit code is 0 when all passed.  --keep keeps the work
 folder.
+
+Inside the Microsoft Store package (MSIX), as Invoke-CommandInDesktopPackage
+starts a program in it: the package's writes to the registry and to new
+folders under %LOCALAPPDATA% are its own, unseen by other programs.  So the
+caller makes the work folder, passes it in ANYSCP_OPEN_TEST_BASE, and
+registers the stand-in from outside the package before (--register: only
+that) and removes it after (--unregister); the run in the package gets
+--registered.  ANYSCP_OPEN_TEST_CACHE sets anySCP's cache folder: a new folder
+under %LOCALAPPDATA% is where 1.2.0 put the copies, which the package hid.
 """
 
 import json
@@ -46,11 +55,15 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 FAKE = os.path.join(HERE, "fake_default_app.py")
 WIN = sys.platform == "win32"
 BUNDLED = WIN or "--bundled" in sys.argv
-KEEP = "--keep" in sys.argv
-BASE = tempfile.mkdtemp(prefix="anyscp-open-")
+KEEP = "--keep" in sys.argv or "ANYSCP_OPEN_TEST_BASE" in os.environ    # (the caller's folder)
+REGISTER_ONLY = "--register" in sys.argv or "--unregister" in sys.argv
+REGISTERED = "--registered" in sys.argv                                 # by the caller
+BASE = os.environ.get("ANYSCP_OPEN_TEST_BASE") or tempfile.mkdtemp(prefix="anyscp-open-")
 D = {k: os.path.join(BASE, k) for k in ("remote", "local", "config", "cache", "reports", "xdg-data", "xdg-config")}
+if os.environ.get("ANYSCP_OPEN_TEST_CACHE"):
+    D["cache"] = os.environ["ANYSCP_OPEN_TEST_CACHE"]
 for p in D.values():
-    os.makedirs(p)
+    os.makedirs(p, exist_ok=True)
 
 NAMES = ["plain.anyscptest", "with space.anyscptest", "R&D.anyscptest", "a^b.anyscptest",
          "50%OFF%.anyscptest", "semi;comma,eq=.anyscptest", "über (1) !.anyscptest"]
@@ -188,6 +201,10 @@ else:
     def unregister():
         pass
 
+if REGISTER_ONLY:
+    (register if "--register" in sys.argv else unregister)()
+    sys.exit(0)
+
 # ---------------------------------------------------------------------------- the server
 INFO_PATH = os.path.join(BASE, "server.json")
 SERVER = subprocess.Popen([sys.executable, "-s", os.path.join(HERE, "sftp_server.py"), D["remote"], "tester",
@@ -202,7 +219,8 @@ with open(INFO_PATH, encoding="utf-8") as fh:
 os.environ.update(ANYSCP_CONFIG_DIR=D["config"], ANYSCP_CACHE_DIR=D["cache"], ANYSCP_NO_KEYRING="1")
 with open(os.path.join(D["config"], "known_hosts"), "w", encoding="utf-8") as fh:
     fh.write(INFO["known_hosts"] + "\n")
-register()
+if not REGISTERED:
+    register()
 sys.path.insert(0, REPO)
 
 import gi
@@ -258,6 +276,19 @@ def read(path):
         return repr(exc)
 
 
+def read_report(path):
+    """A report, once readable: on Windows a scanner may still hold the file
+    for a moment after the stand-in renamed it into place."""
+    for _ in range(50):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return json.load(fh)
+        except PermissionError:
+            time.sleep(0.1)
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 def reports():
     return {n for n in os.listdir(D["reports"]) if n.endswith(".json")}
 
@@ -304,7 +335,14 @@ def scenario(app):
     if BUNDLED:
         check("anySCP runs with its launcher's environment", compat.is_bundled())
     rp, lp = page.remote_pane, page.local_pane
-    edit_dir = os.path.join(D["cache"], "edit")
+    if WIN:
+        import ctypes
+        size = ctypes.c_uint32(0)
+        ctypes.windll.kernel32.GetCurrentPackageFamilyName(ctypes.byref(size), None)
+        family = ctypes.create_unicode_buffer(max(size.value, 1))
+        in_package = ctypes.windll.kernel32.GetCurrentPackageFamilyName(ctypes.byref(size), family) == 0
+        print(f"package: {family.value if in_package else '(none)'}; cache folder: {D['cache']}", flush=True)
+    edit_dir = compat.private_temp_dir("anySCP-edit")
     summary = []
     for side, pane, where in (("server", rp, "remote"), ("local", lp, "local")):
         for name in NAMES:
@@ -315,8 +353,7 @@ def scenario(app):
             new = sorted(reports() - before)
             report = None
             if new:
-                with open(os.path.join(D["reports"], new[0]), encoding="utf-8") as fh:
-                    report = json.load(fh)
+                report = read_report(os.path.join(D["reports"], new[0]))
             label = f"{side} file {name!r}"
             check(f"{label}: its default app starts", report is not None)
             if report is None:
@@ -375,7 +412,8 @@ def main():
         app.run([])
     finally:
         SERVER.terminate()
-        unregister()
+        if not REGISTERED:
+            unregister()
         error_boxes(close=True)
     failed = [n for n, ok in RESULTS if not ok]
     print(f"\n{len(RESULTS) - len(failed)} passed, {len(failed)} failed", flush=True)

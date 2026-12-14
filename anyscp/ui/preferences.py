@@ -45,7 +45,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         look = Adw.PreferencesGroup(title="Appearance")
         look.add(_combo("Style", None, [("system", "Follow system"), ("light", "Light"), ("dark", "Dark")],
                         s, "color_scheme"))
-        look.add(_switch("Function key bar", "Show F2–F9 buttons above the tabs", s, "show_fkeys_bar"))
+        look.add(_switch("Toolbar", "The commands for the selected files, above the tabs", s, "show_fkeys_bar"))
         look.add(_switch("Show local pane", "Turn off for a single remote pane (Explorer style)",
                          s, "show_local_pane"))
         general.add(look)

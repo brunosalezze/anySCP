@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 
 import gi
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk
 
 from .. import compat
 from ..config import site_subtitle
@@ -15,7 +15,7 @@ from ..transfer import FAILED
 from ..utils import color_dot_icon
 from .prompts import alert
 from . import dragout
-from .file_pane import FilePane
+from .file_pane import FilePane, file_commands
 from .queue_panel import ProgressIcon, QueuePanel
 from .session_page import SessionPage
 from .site_dialog import PROTOCOL_ICONS, SiteDialog
@@ -23,18 +23,12 @@ from .welcome import WelcomePage
 
 QUEUE_COLLAPSE_DELAY_MS = 2000  # the list of transfers closes this long after the last one finished
 
-# The function key bar, over the tabs: key, label, action, icon.  Copy and
-# Move point the way the files go (from the active pane), as the panes' own
-# copy buttons do.
-FKEYS = [
-    ("F2", "Rename", "rename", "anyscp-rename-symbolic"),
-    ("F4", "Edit", "edit", "anyscp-edit-symbolic"),
-    ("F5", "Copy", "transfer", "anyscp-copy-to-right-symbolic"),
-    ("F6", "Move", "move", "anyscp-move-to-right-symbolic"),
-    ("F7", "New Folder", "mkdir", "anyscp-folder-new-symbolic"),
-    ("F8", "Delete", "delete", "anyscp-delete-symbolic"),
-    ("F9", "Properties", "properties", "anyscp-properties-symbolic"),
-]
+# The toolbar over the tabs: the commands of the right-click menu, as icons
+# (file_pane.file_commands), for the active pane.  Not Upload/Download and
+# Move: each pane has its own copy button, and F5 and F6 work as before.
+TOOLBAR_COMMANDS = file_commands(None)
+FILE_ACTIONS = {action for section in file_commands(True) + file_commands(False)
+                for action, _label, _icon in section}
 
 PAGE_ACTIONS = {
     # name: accelerators
@@ -59,6 +53,11 @@ PAGE_ACTIONS = {
     "sync-browse": [],
     "duplicate": [],
     "copy-path": ["<Primary><Shift>c"],
+    "open": [],
+    "open-external": [],
+    "symlink": [],
+    "reveal": [],
+    "bookmark": [],
 }
 
 
@@ -143,46 +142,32 @@ class MainWindow(Adw.ApplicationWindow):
         GLib.idle_add(lambda: (self.welcome.focus(), False)[1])
 
     def _build_fkey_bar(self):
-        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True)
+        """The toolbar: icons only, grouped as in the right-click menu; the
+        tooltips have the names and keys.  Each button is enabled with its
+        command, which follows the active pane's selection."""
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         bar.add_css_class("fkey-bar")
-        self._fkey_buttons: dict[str, tuple[Gtk.Button, Gtk.Image, str]] = {}
-        # Narrower windows: first without the keys (the tooltips have them),
-        # then without the names (icons and keys).
-        no_keys = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1000sp"))
-        no_names = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 800sp"))
-        for key, label, action, icon in FKEYS:
-            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.CENTER)
-            image = Gtk.Image(icon_name=icon)
-            inner.append(image)
-            name = Gtk.Label(label=label, ellipsize=Pango.EllipsizeMode.END)
-            inner.append(name)
-            badge = Gtk.Label(label=key)
-            badge.add_css_class("fkey")
-            inner.append(badge)
-            no_keys.add_setter(badge, "visible", False)
-            no_names.add_setter(name, "visible", False)
-            btn = Gtk.Button(child=inner, action_name=f"win.{action}",
-                             tooltip_text=compat.shortcut_label(f"{label} ({key})"))
-            btn.add_css_class("flat")
-            bar.append(btn)
-            self._fkey_buttons[action] = (btn, image, key)
-        # Its own breakpoints: the window's would let the window be narrower
-        # than the panes need.
-        fit = Adw.BreakpointBin(child=bar, width_request=360, height_request=30)
-        fit.add_breakpoint(no_keys)
-        fit.add_breakpoint(no_names)             # the later one wins where both apply
-        return fit
+        self._fkey_buttons: dict[str, Gtk.Button] = {}
+        for i, section in enumerate(TOOLBAR_COMMANDS):
+            if i:
+                bar.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+            for action, label, icon in section:
+                name = label.rstrip("…")
+                keys = PAGE_ACTIONS.get(action) or []
+                tip = name
+                if keys:
+                    key, mods = Gtk.accelerator_parse(keys[0])[1:]
+                    tip = compat.shortcut_label(f"{name} ({Gtk.accelerator_get_label(key, mods)})")
+                btn = Gtk.Button(icon_name=icon, action_name=f"win.{action}", tooltip_text=tip)
+                btn.update_property([Gtk.AccessibleProperty.LABEL], [name])
+                btn.add_css_class("flat")
+                bar.append(btn)
+                self._fkey_buttons[action] = btn
+        return bar
 
     def _update_fkey_bar(self):
         page = self.current_page()
         self.fkey_bar.set_visible(page is not None and bool(self.settings["show_fkeys_bar"]))
-        # Copy and Move: from the active pane to the other one
-        upload = page is None or page.commander is None or page.active_pane is not page.remote_pane
-        side, verb = ("right", "Upload") if upload else ("left", "Download")
-        for action, what in (("transfer", "copy"), ("move", "move")):
-            btn, image, key = self._fkey_buttons[action]
-            image.set_from_icon_name(f"anyscp-{what}-to-{side}-symbolic")
-            btn.set_tooltip_text(f"{verb}: {what} the selected files to the {side} ({key})")
 
     # ------------------------------------------------------------------ menus
     def _main_menu_button(self):
@@ -195,7 +180,7 @@ class MainWindow(Adw.ApplicationWindow):
         s2 = Gio.Menu()
         s2.append("Show Hidden Files", "win.show-hidden")
         s2.append("Show Local Pane", "win.show-local")
-        s2.append("Function Key Bar", "win.show-fkeys")
+        s2.append("Toolbar", "win.show-fkeys")
         menu.append_section(None, s2)
         s3 = Gio.Menu()
         s3.append("Preferences", "app.preferences")
@@ -285,8 +270,7 @@ class MainWindow(Adw.ApplicationWindow):
             action = self.lookup_action(name)
             if action is None:
                 continue
-            if name in ("rename", "edit", "transfer", "move", "mkdir", "delete", "properties",
-                        "newfile", "duplicate", "copy-path"):
+            if name in FILE_ACTIONS:
                 enabled = ready and page.action_enabled(name)
             elif name in ("sync", "compare", "find", "terminal", "info", "sync-browse"):
                 enabled = connected

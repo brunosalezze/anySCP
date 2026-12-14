@@ -9,6 +9,7 @@ import hashlib
 import os
 import posixpath
 import shlex
+from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
@@ -293,7 +294,7 @@ class SessionPage(Gtk.Box):
             "delete": bool(infos) and remote_ok,
             "mkdir": remote_ok and pane.path is not None,
             "newfile": remote_ok and pane.path is not None,
-            "symlink": len(infos) == 1 and CAP_SYMLINK in caps and remote_ok,
+            "symlink": len(infos) == 1 and CAP_SYMLINK in caps and remote_ok and not pane.is_local,
             "copy-path": True,
             "reveal": pane.is_local,
             "bookmark": pane.path is not None,
@@ -446,7 +447,12 @@ class SessionPage(Gtk.Box):
             self._launch(compat.to_native(info.path))
             return
         key = hashlib.sha1(f"{self.site.get('id')}:{info.path}".encode()).hexdigest()[:12]
-        local_dir = CACHE_DIR / "edit" / key
+        try:
+            # The temporary folder: the default app must see the file (see
+            # compat.private_temp_dir).
+            local_dir = Path(compat.private_temp_dir("anySCP-edit")) / key
+        except OSError:                 # e.g. a shared /tmp we cannot use safely
+            local_dir = CACHE_DIR / "edit" / key
         local_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         local_path = str(local_dir / info.name)
 

@@ -13,8 +13,8 @@ saved with the keys a user expects: Ctrl+S; Ctrl+A, C, X, V, Ctrl/Shift+Insert
 --clipboard); Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, also after an edit made in the
 table or the preview; the find box (Ctrl+F, Ctrl+H, Enter, Shift+Enter,
 Ctrl+Alt+Enter, Alt+C/W/R, Escape, F3); go to line; line commands; zoom;
-closing with unsaved changes (Ctrl+W, Ctrl+Q); and the function key bar over the
-tabs (F7, a click on Rename).
+closing with unsaved changes (Ctrl+W, Ctrl+Q); and the toolbar over the tabs
+(F7, a click on Rename).
 
 Prints each check; the exit code is 0 when all passed.
 """
@@ -172,10 +172,10 @@ def focus(win):
 
 
 def click(widget, double=False):
-    root = widget.get_root()
-    _ok, rect = widget.compute_bounds(root)
-    ox, oy = X.origin(xid(root))
-    sx, sy = root.get_surface_transform()
+    native = widget.get_native()        # the window, or a popover (a surface of its own)
+    _ok, rect = widget.compute_bounds(native)
+    ox, oy = X.origin(xid(native))
+    sx, sy = native.get_surface_transform()
     x = ox + sx + rect.get_x() + rect.get_width() / 2
     y = oy + sy + rect.get_y() + rect.get_height() / 2
     X.move(x, y)
@@ -512,25 +512,15 @@ def markdown(app, page):
 
 
 def function_keys(app, page):
-    """The function key bar over the tabs, and the keys themselves."""
-    win, lp, rp = app.window, page.local_pane, page.remote_pane
-    check("the function key bar is over the tabs", win.fkey_bar.get_mapped()
+    """The toolbar over the tabs, and the keys.  (Its commands, icons and the
+    right-click menu: toolbar_scenario.py.)"""
+    win, lp = app.window, page.local_pane
+    check("the toolbar is over the tabs", win.fkey_bar.get_mapped()
           and win.fkey_bar.compute_bounds(win)[1].get_y() < win.tab_bar.compute_bounds(win)[1].get_y())
-    tips = {action: b.get_tooltip_text() for action, (b, _i, _k) in win._fkey_buttons.items()}
-    check("its buttons say their key", tips["rename"] == "Rename (F2)" and tips["properties"] == "Properties (F9)",
-          tips)
     focus(win)
-    rp.focus_list()                     # the active pane is the one with the focus
-    spin(lambda: page.active_pane is rp, 3)
-    check("Copy and Move point the way the files go: from the server, left",
-          win._fkey_buttons["move"][1].get_icon_name() == "anyscp-move-to-left-symbolic"
-          and "to the left (F5)" in win._fkey_buttons["transfer"][0].get_tooltip_text())
     lp.focus_list()
     lp.select_names({"notes.txt"})
     spin(lambda: page.active_pane is lp, 3)
-    check("... from this computer, right", win._fkey_buttons["move"][1].get_icon_name()
-          == "anyscp-move-to-right-symbolic" and "to the right (F5)" in win._fkey_buttons["transfer"][0]
-          .get_tooltip_text(), win._fkey_buttons["transfer"][0].get_tooltip_text())
 
     def asking():                       # a dialog, with the focus in its field
         return win.get_visible_dialog() is not None and isinstance(win.get_focus(), Gtk.Text)
@@ -542,7 +532,7 @@ def function_keys(app, page):
     spin(lambda: "made-by-f7" in {e.name for e in lp.entries}, 5)
     lp.select_names({"made-by-f7"})
     pump(0.3)
-    click(win._fkey_buttons["rename"][0])
+    click(win._fkey_buttons["rename"])
     check("the Rename button asks for the new name", spin(asking, 3))
     press("ctrl+a")
     typed("renamed")

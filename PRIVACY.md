@@ -24,11 +24,9 @@ About dialog open in your web browser, and only when you click them.
   into your system's keyring (GNOME Keyring, KWallet, ...), the Windows
   Credential Manager or the macOS Keychain, never into a file of anySCP's.
 - **Copies of remote files you open in another program** are stored in
-  anySCP's cache folder, under `edit`. That is `anySCP-data/cache` in
-  portable mode, `~/.cache/anyscp` on Linux,
-  `%LOCALAPPDATA%\anySCP\cache` on Windows and `~/Library/Caches/anySCP`
-  on macOS. They stay there until you delete
-  them.
+  the system's temporary folder, under `anySCP-edit` (`anySCP-edit-<user id>`
+  on Linux and macOS; if that cannot be used safely, anySCP's cache folder
+  under `edit`). They stay there until you or the system delete them.
 - **Copies of files you drag out of the window to another program** are kept
   in the system's temporary folder (`anySCP-drag`), and anySCP removes them
   later.

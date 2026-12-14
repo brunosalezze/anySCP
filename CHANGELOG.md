@@ -2,6 +2,26 @@
 
 All notable changes to anySCP. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- **Open With Default App on a server file works in the Microsoft Store version.** The
+  copy was downloaded under `%LOCALAPPDATA%\anySCP`, where the Store package keeps new
+  folders to itself: the other program got "Windows cannot find" the file. The copies now
+  go to the system's temporary folder (`anySCP-edit`), on every platform.
+
+### Changed
+
+- **The toolbar over the tabs has every command of the right-click menu**, as icons:
+  open, edit, open with the default app, rename, duplicate, delete, new folder, new file,
+  new symbolic link, copy path, show in the file manager, add bookmark and properties.
+  Hover over one for its name and key. They act on the active pane and are enabled or
+  greyed out with its selection, as in the menu. Upload/Download and Move are not on it:
+  each pane has its own copy button, and **F5** and **F6** still copy and move.
+- **Icons in the right-click menu**, the same as the toolbar's, with new ones for the
+  commands that had none.
+
 ## 1.2.0 — 2026-12-11
 
 ### Added

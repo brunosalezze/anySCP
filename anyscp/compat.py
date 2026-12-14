@@ -111,6 +111,33 @@ def home_dir() -> str:
     return to_internal(os.path.expanduser("~"))
 
 
+def private_temp_dir(name: str) -> str:
+    """A folder of the user's in the system's temporary folder, for files
+    that other programs open (a native path).
+
+    Not under %LOCALAPPDATA%: the Microsoft Store (MSIX) package writes new
+    folders there into its private LocalCache, where other programs do not
+    see them ("Windows cannot find ..."); %TEMP% is not redirected.  On a
+    shared /tmp the folder is per user, and must be the user's own private
+    folder, not a link: OSError otherwise."""
+    import stat
+    import tempfile
+    base = os.path.realpath(tempfile.gettempdir())     # Windows: long names, not LOCALU~1
+    if IS_WINDOWS or not hasattr(os, "getuid"):
+        path = os.path.join(base, name)
+        os.makedirs(path, exist_ok=True)
+        return path
+    path = os.path.join(base, f"{name}-{os.getuid()}")
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise OSError(f"{path} is not a private folder of this user")
+    return path
+
+
 _MAC_KEYS = {"Ctrl": "\u2318", "Alt": "\u2325", "Shift": "\u21e7"}     # ⌘ ⌥ ⇧
 _MAC_ORDER = "\u2303\u2325\u21e7\u2318"                                 # ⌃ ⌥ ⇧ ⌘, Apple's order
 
