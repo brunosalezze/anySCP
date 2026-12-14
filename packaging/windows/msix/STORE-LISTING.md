@@ -54,15 +54,12 @@ Upload both .msix files. Device family: Windows 10/11 Desktop.
 - Passwords in the Windows Credential Manager
 - Light and dark appearance
 
-**What's new in this version** (1.2.0; from CHANGELOG.md)
+**What's new in this version** (1.2.1; from CHANGELOG.md)
 
-> - Double-click any file, on this PC or on the server, to edit it in the built-in editor,
->   with a find and replace box over the text as in VS Code.
-> - Markdown opens with a live preview, CSV as an editable table, and JSON, XML, YAML, TOML
->   and INI with a tree of their keys.
-> - Deleting runs in the background, with its progress in the transfer queue.
-> - The function key bar is over the tabs, with an icon for each command.
-> - Fixed: Open With Default App failed for files with &, ^ or % in their names.
+> - Fixed: Open With Default App on a server file said "Windows cannot find" the file in
+>   this Store version.
+> - The toolbar over the tabs has every command of the right-click menu as an icon, enabled
+>   with the selected files; the right-click menu shows the same icons.
 
 **Keywords**: sftp, scp, ftp, webdav, ssh, file transfer, file manager
 
